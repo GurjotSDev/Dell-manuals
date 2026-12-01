@@ -75,7 +75,7 @@ def test_comparison_answer_has_a_section_per_device_citing_that_devices_manual(g
 
 
 _NOT_COVERED = re.compile(
-    r"(doesn't|does not|don't|do not)\s+(cover|mention|include|describe|document)"
+    r"(doesn't|does not|don't|do not)\s+(cover|mention|include|contain|describe|document)"
     r"|not\s+(covered|mentioned|documented|described|found)|no\s+(information|mention)",
     re.IGNORECASE,
 )

@@ -106,7 +106,7 @@ def eval_main() -> None:
     )
     args = ap.parse_args()
 
-    from alienrag.answer import Answer, Session, answer
+    from alienrag.answer import Answer, EmptyGeneration, Session, answer
     from alienrag.evaluation import EvalItem, evaluate, format_report, load_golden
 
     items = load_golden(args.golden)
@@ -114,8 +114,11 @@ def eval_main() -> None:
     def ask(item: EvalItem) -> Answer:
         print(f"[{items.index(item) + 1}/{len(items)}] {item.id}", file=sys.stderr, flush=True)
         session = Session()  # fresh for each item
-        for q in item.earlier:
-            answer(q, session, data_dir=args.data_dir)
+        try:
+            for q in item.earlier:
+                answer(q, session, data_dir=args.data_dir)
+        except EmptyGeneration:  # nothing was resolved or retrieved for the item itself
+            raise EmptyGeneration([], [])
         a = answer(item.question, session, data_dir=args.data_dir)
         if args.answers:
             print(f"\n=== {item.id}: {item.question}\nstatus: {a.status}")

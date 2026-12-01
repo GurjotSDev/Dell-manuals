@@ -206,3 +206,24 @@ def test_what_is_my_motherboard_as_a_follow_up_gives_the_chipset(chat, device):
     assert chipset in a.text, a.text
     assert page in {c.page for c in a.citations}, a.text
     assert _NO_MODEL.search(a.text), a.text
+
+
+def test_a_message_that_is_only_a_device_name_is_searched(chat):
+    # Nothing is left to search for once the name is taken out.
+    a = chat("R16?")
+    assert [d.id for d in a.devices] == ["r16"]
+    assert a.chunks and a.status in {"answered", "refused"}, a.text
+
+
+def test_a_nickname_shared_by_several_devices_still_finds_the_devices_specs(indexed):
+    # tests/aliases.json gives "aurora" to both devices.
+    session = Session(devices=["r16"])
+    a = answer("What motherboard is in the aurora?", session, data_dir=TEST_DATA)
+    assert any(c.headings[-1] == "Chipset" for c in a.chunks[:5]), [c.headings for c in a.chunks]
+    assert "Z690" in a.text, a.text
+
+
+def test_what_a_part_is_for_is_still_explained(chat):
+    a = chat("What is the CR2032 battery used for in the Aurora R16?")
+    assert a.status == "answered", a.text
+    assert not _NO_MODEL.search(a.text), a.text

@@ -1,8 +1,8 @@
 """Compare two indexes on the golden set by where each expected page group ranks.
 
 Finer than page-hit@5, which says only whether a group is in the top 5. Retrieval only:
-each question is read as a fresh session's first message and retrieved as `answer` does,
-with no generation. Used for the #10 image-caption experiment (eval/baseline.md):
+each question is read and retrieved as `answer` does, with no generation (a follow-up is
+read after its earlier questions, without their answers). Used for the #10 image-caption experiment (eval/baseline.md):
 
     uv run python scripts/compare_retrieval.py data data/index-captions
 """
@@ -14,7 +14,7 @@ from alienrag import config
 from alienrag.answer import _retrieve
 from alienrag.evaluation import EvalItem, load_golden
 from alienrag.registry import load_registry
-from alienrag.session import Session, read
+from alienrag.session import Session, Turn, read
 
 
 def ranks(
@@ -42,7 +42,10 @@ def _mrr(r: dict) -> float:
 if __name__ == "__main__":
     a, b = Path(sys.argv[1]), Path(sys.argv[2])
     items = [i for i in load_golden(config.GOLDEN_FILE) if i.pages]
-    queries = {it.id: read(it.question, Session(), load_registry(a)).query for it in items}
+    queries: dict[str, str] = {}
+    for it in items:
+        session = Session(turns=[Turn(q, "") for q in it.earlier])
+        queries[it.id] = read(it.question, session, load_registry(a)).query
     ra, rb = ranks(a, items, queries), ranks(b, items, queries)
     for key in ra:
         if ra[key] != rb[key]:

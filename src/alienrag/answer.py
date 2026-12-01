@@ -8,7 +8,13 @@ from typing import Literal
 
 from alienrag import config, llm, store
 from alienrag.indexing import check_index
-from alienrag.registry import Device, load_registry, without_device_names
+from alienrag.registry import (
+    Device,
+    load_registry,
+    match_aliases,
+    names_only,
+    without_device_names,
+)
 from alienrag.resolve import UnknownDevice, resolve
 from alienrag.session import Session, Turn, read
 
@@ -66,7 +72,7 @@ Rules:
 - Refer to each device by its full name as given in the device list, never by its label alone.
 - For a specification question, list every option or configuration the passages document (for example every graphics card in a table, with its values), never a single guessed value.
 - A question about which part the user's own computer has (for example "What GPU do I have?" or "which processor is in my computer") is a specification question: the passages can't say what is installed, but listing the options they document for the device answers it. If the user's configuration names the part, say that is the one they have and give its documented values. Otherwise list every documented option (alternative models of that part, never its components or connectors), each cited, and add that the manual doesn't record which one is installed.
-- When the user asks what a part is or which model it is and the passages give no model name for that part (for example the motherboard, which the manuals only call the system board), say first that the manual names no model for it, then give the specifications that identify it (for the motherboard, its chipset), cited. Don't describe the part or list its components instead.
+- When the user asks which model a part is (for example "What is my motherboard") and the passages give no model name for that part (the manuals only call the motherboard the system board), say first that the manual names no model for it, then give the specifications that identify it (for the motherboard, its chipset), cited. Don't describe the part or list its components instead.
 - When the manual gives different procedures or values for different configurations (for example air vs. liquid cooling, 120 mm vs. 240 mm radiator, 500 W vs. 1000 W power supply):
   - If the user's configuration is given, answer for the user's configuration only.
   - Otherwise present each variant under its own label naming the configuration, each complete with its own steps and warnings.
@@ -295,12 +301,14 @@ def _retrieve(
     """What retrieval finds for `query` in the manuals of `devices`.
 
     Each device is searched twice, with and without device names, and the two rankings
-    are interleaved, the query as asked first. The names pull up the manual's spec
+    are interleaved. A single-device query that is nothing but a device name is
+    searched once, as asked. The names pull up the manual's spec
     chunks, which are headed with the device's name: usually right ("what is my
     motherboard" otherwise finds only procedures), but they can crowd out an answering
     passage elsewhere (the R16's graphics card length is on p.61, outside the specs).
-    A single-device query that names no device, such as a follow-up, gets the device's
-    name added for the search with names. See eval/baseline.md.
+    A single-device query that doesn't name its device unambiguously, such as a
+    follow-up, gets the device's name added for the search with names. See
+    eval/baseline.md.
 
     The similarity of a single-device query is its nameless form's: an added name matches
     the spec chunks whatever the question, which would lift every query over the refusal
@@ -312,21 +320,20 @@ def _retrieve(
     devices.
     """
     check_index(data_dir)
-    nameless = without_device_names(query, registry)
+    nameless = "" if names_only(query, registry) else without_device_names(query, registry)
 
     def search(q: str, device: Device) -> list[store.Hit]:
         return store.search(data_dir, q, [device.id], k=config.RETRIEVE_K)
 
     if len(devices) == 1:
         device = devices[0]
-        asked = search(query, device)
-        if not nameless:  # nothing but a device name
-            bare, rankings = asked, [asked]
-        elif nameless == " ".join(query.split()):  # names no device
-            bare, rankings = asked, [asked, search(f"{query} {device.name}", device)]
+        without_name = search(nameless or query, device)
+        if not nameless:
+            rankings = [without_name]
+        elif device in match_aliases(query, registry).devices:
+            rankings = [search(query, device), without_name]
         else:
-            bare = search(nameless, device)
-            rankings = [asked, bare]
+            rankings = [without_name, search(f"{nameless} {device.name}", device)]
         ranked = _interleave(rankings)[: config.RETRIEVE_K]
         hits = store.complete_sections(
             data_dir,
@@ -334,7 +341,7 @@ def _retrieve(
             max_section=config.SECTION_MAX_CHUNKS,
             max_total=config.CONTEXT_MAX_CHUNKS,
         )
-        return _Retrieval(ranked, hits, _best_similarity(bare))
+        return _Retrieval(ranked, hits, _best_similarity(without_name))
     budget = max(config.RETRIEVE_K, config.CONTEXT_MAX_CHUNKS_COMPARISON // len(devices))
     per_device: list[list[store.Hit]] = []
     added: list[store.Hit] = []
