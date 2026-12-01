@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from alienrag.answer import Answer
+from alienrag.answer import Answer, EmptyGeneration
 from alienrag.evaluation import CATEGORIES, EvalItem, evaluate, format_report, load_golden
 from alienrag.registry import Device
 from alienrag.store import Hit
@@ -203,3 +203,28 @@ def test_printed_report_marks_a_metric_with_nothing_to_score_as_na():
     lines = format_report(report).splitlines()
     assert "Retrieval page-hit@5: n/a" in lines
     assert "Failures: none" in lines
+
+
+def test_an_item_with_an_empty_generation_fails_and_the_run_goes_on():
+    def ask(it: EvalItem) -> Answer:
+        if it.id == "empty":
+            raise EmptyGeneration("no text")
+        return reply(["r16"], chunks=[hit("r16", [24])])
+
+    pages = {"r16": [[24]]}
+    report = evaluate([item("empty", ["r16"], pages), item("fine", ["r16"], pages)], ask)
+    assert (report.devices.correct, report.devices.total) == (1, 2)
+    assert (report.pages.correct, report.pages.total) == (1, 2)
+    assert report.false_refusals == 0
+    text = format_report(report)
+    assert "[empty]" in text and "no text" in text
+    assert "[fine]" not in text
+
+
+def test_an_empty_generation_is_not_a_correct_refusal():
+    def ask(it: EvalItem) -> Answer:
+        raise EmptyGeneration("no text")
+
+    refused = item("nim", ["r16"], status="refused", category="not-in-manual")
+    report = evaluate([refused], ask)
+    assert (report.refusals.correct, report.refusals.total) == (0, 1)

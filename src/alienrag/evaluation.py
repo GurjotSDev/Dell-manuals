@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from alienrag.answer import Answer
+from alienrag.answer import Answer, EmptyGeneration
 
 CATEGORIES = (
     "single-device",
@@ -63,7 +63,7 @@ class Rate:
 @dataclass
 class Failure:
     item: EvalItem
-    got: Answer
+    got: Answer | None  # None when the generation was empty
     reasons: list[str]
 
 
@@ -105,10 +105,20 @@ def _fmt_pages(by_device: dict[str, list[list[int]]]) -> str:
 
 
 def evaluate(items: list[EvalItem], ask: Callable[[EvalItem], Answer]) -> Report:
-    """Ask every item's question and score the answers."""
+    """Ask every item's question and score the answers.
+
+    An empty generation is a miss on every metric the item counts towards.
+    """
     report = Report()
     for it in items:
-        got = ask(it)
+        try:
+            got = ask(it)
+        except EmptyGeneration as e:
+            report.devices.total += 1
+            report.pages.total += bool(it.pages)
+            report.refusals.total += it.status == REFUSED
+            report.failures.append(Failure(it, None, [f"failed: {e}"]))
+            continue
         reasons: list[str] = []
 
         got_ids = [d.id for d in got.devices]

@@ -63,13 +63,13 @@ def ask_main() -> None:
 
     from ollama import ResponseError
 
-    from alienrag.answer import Session, UnknownDevice, answer
+    from alienrag.answer import EmptyGeneration, Session, UnknownDevice, answer
 
     session = Session(devices=args.product or [])
     if args.question is not None:
         try:
             _print_answer(answer(args.question, session, data_dir=args.data_dir))
-        except UnknownDevice as e:
+        except (UnknownDevice, EmptyGeneration) as e:
             raise SystemExit(f"ask: {e}")
         return
 
@@ -86,7 +86,7 @@ def ask_main() -> None:
             result = answer(question, session, data_dir=args.data_dir)
         except UnknownDevice as e:
             raise SystemExit(f"ask: {e}")
-        except (ResponseError, ConnectionError) as e:  # Ollama hiccup: keep the session
+        except (ResponseError, ConnectionError, EmptyGeneration) as e:  # keep the session
             print(f"\nask: model call failed ({e}); try again.")
             continue
         print()

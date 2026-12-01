@@ -12,7 +12,20 @@ from alienrag.registry import Device, load_registry, without_device_names
 from alienrag.resolve import UnknownDevice, resolve
 from alienrag.session import Session, Turn, read
 
-__all__ = ["Answer", "Citation", "Session", "UnknownDevice", "answer", "procedure_chunks"]
+__all__ = [
+    "Answer",
+    "Citation",
+    "EmptyGeneration",
+    "Session",
+    "UnknownDevice",
+    "answer",
+    "procedure_chunks",
+]
+
+
+class EmptyGeneration(RuntimeError):
+    """The generator replied with no answer text."""
+
 
 # needs-config-clarification: the answer differs by configuration and the variants are
 # too long to present together, so `text` asks which configuration the user has.
@@ -47,6 +60,7 @@ Rules:
 - For a removal or installation procedure, give the prerequisites, then the steps as a numbered list in the manual's order. Quote every WARNING and CAUTION of the procedure word for word, including any that come before its prerequisites, even when the user didn't ask about safety.
 - Refer to each device by its full name as given in the device list, never by its label alone.
 - For a specification question, list every option or configuration the passages document (for example every graphics card in a table, with its values), never a single guessed value.
+- A question about which part the user's own computer has (for example "What GPU do I have?" or "which processor is in my computer") is a specification question: the passages can't say what is installed, but listing the options they document for the device answers it. If the user's configuration names the part, say that is the one they have and give its documented values. Otherwise list every documented option (alternative models of that part, never its components or connectors), each cited, and add that the manual doesn't record which one is installed.
 - When the manual gives different procedures or values for different configurations (for example air vs. liquid cooling, 120 mm vs. 240 mm radiator, 500 W vs. 1000 W power supply):
   - If the user's configuration is given, answer for the user's configuration only.
   - Otherwise present each variant under its own label naming the configuration, each complete with its own steps and warnings.
@@ -315,29 +329,27 @@ def _interleave(rankings: list[list[store.Hit]]) -> list[store.Hit]:
 
 
 def answer(question: str, session: Session, *, data_dir: Path = config.DATA_DIR) -> Answer:
-    """Answer `question` in `session`, updating the session's devices, configuration and turns."""
+    """Answer `question` in `session`, updating the session's devices, configuration and turns.
+
+    A turn that raises (EmptyGeneration, a failed model call) leaves the session as it
+    was, so the message can be sent again.
+    """
     registry = load_registry(data_dir)
     if not registry:
         raise RuntimeError(f"no device registry in {data_dir}; run `index` first")
     reading = read(question, session, registry)
-    session.configuration = reading.configuration
     query = reading.query
-    # A question waiting for its device is answered by the next message or dropped.
-    session.pending = ""
     devices = resolve(question, session.devices, registry, inherited=session.active)
     if not query:  # the message only stated facts about the user's machine
-        if devices:
-            session.active = [d.id for d in devices]
         result = Answer(
             devices=devices,
             status="answered",
             chunks=[],
-            text=_noted(session.configuration, devices),
+            text=_noted(reading.configuration, devices),
             citations=[],
             query=query,
         )
     elif not devices:
-        session.pending = query
         result = Answer(
             devices=[],
             status="needs-device",
@@ -348,20 +360,21 @@ def answer(question: str, session: Session, *, data_dir: Path = config.DATA_DIR)
         )
     else:
         ranked, hits = _retrieve(data_dir, query, devices, registry)
-        session.active = [d.id for d in devices]
         status: Status = "answered"
         # The threshold judges what search ranked; chunks added to complete a section
         # carry no similarity of their own.
         if max((h.similarity for h in ranked), default=0.0) < config.REFUSE_BELOW:
             text, status = NOT_FOUND_OR_UNCLEAR, "refused"  # refused without generating
         else:
-            text = _generate(question, query, devices, hits, session.configuration)
+            text = _generate(question, query, devices, hits, reading.configuration)
             if _refuses(text, devices):
                 text, status = NOT_FOUND, "refused"  # drop the model's formatting around it
-            elif m := _CLARIFY.search(text):
-                text, status = _CITE.sub("", m.group(1)).strip(), "needs-config-clarification"
+            elif m := _CLARIFY.search(_CITE.sub("", text)):
+                text, status = m.group(1).strip(), "needs-config-clarification"
             else:
                 text = _with_safety_notes(text, hits, _citations(text, hits))
+            if not _words(_CITE.sub("", text)):
+                raise EmptyGeneration(f"{config.GEN_MODEL} gave an empty answer")
         result = Answer(
             devices=devices,
             status=status,
@@ -370,5 +383,10 @@ def answer(question: str, session: Session, *, data_dir: Path = config.DATA_DIR)
             citations=_citations(text, hits) if status == "answered" else [],
             query=query,
         )
+    session.configuration = reading.configuration
+    # A question waiting for its device is answered by the next message or dropped.
+    session.pending = query if result.status == "needs-device" else ""
+    if devices:
+        session.active = [d.id for d in devices]
     session.remember(Turn(question, result.text))
     return result
