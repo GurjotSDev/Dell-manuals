@@ -10,9 +10,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-import ollama
-
-from alienrag import config
+from alienrag import config, llm
 from alienrag.registry import Device, names_only
 
 
@@ -94,21 +92,14 @@ def read(question: str, session: Session, registry: list[Device]) -> Reading:
     if not session.turns and not session.configuration and not _FIRST_PERSON.search(question):
         return Reading(question, [])
     known = "\n".join(f"- {c}" for c in session.configuration) or "(none)"
-    resp = ollama.chat(
-        model=config.GEN_MODEL,
-        messages=[
-            {"role": "system", "content": READ_PROMPT},
-            {
-                "role": "user",
-                "content": f"Conversation so far:\n\n{_history(session.turns) or '(none)'}\n\n"
-                f"Configuration already known:\n{known}\n\nLatest message: {question}",
-            },
-        ],
-        format=_READ_SCHEMA,
-        options={"temperature": 0},
+    reply = llm.chat(
+        READ_PROMPT,
+        f"Conversation so far:\n\n{_history(session.turns) or '(none)'}\n\n"
+        f"Configuration already known:\n{known}\n\nLatest message: {question}",
+        _READ_SCHEMA,
     )
     try:
-        raw = json.loads(resp.message.content or "{}")
+        raw = json.loads(reply or "{}")
     except json.JSONDecodeError:
         raw = {}
     if not isinstance(raw, dict):

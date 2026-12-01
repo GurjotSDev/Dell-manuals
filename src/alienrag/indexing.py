@@ -50,6 +50,19 @@ def _embedder_signature() -> str:
     return f"v{STORE_VERSION}|{config.EMBED_MODEL}"
 
 
+def check_embedder(data_dir: Path) -> None:
+    """RuntimeError when the index in `data_dir` was embedded by another model than
+    `config.EMBED_MODEL` (its vectors can't be compared with that model's queries) or has
+    an older row layout."""
+    want = _embedder_signature()
+    for entry in _read_manifest(data_dir / "manifest.json").values():
+        if (got := entry.get("embedder", want)) != want:
+            raise RuntimeError(
+                f"the index in {data_dir} was embedded as {got}, not {want}; run `index` to "
+                "re-embed it, or use an index built with this embedder"
+            )
+
+
 def _read_manifest(path: Path) -> dict[str, dict[str, str]]:
     if not path.exists():
         return {}

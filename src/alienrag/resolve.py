@@ -7,9 +7,7 @@ matching finds nothing or meets a name shared by several devices.
 import json
 import re
 
-import ollama
-
-from alienrag import config
+from alienrag import llm
 from alienrag.registry import Device, match_aliases
 
 
@@ -39,17 +37,9 @@ def _ask_llm(question: str, registry: list[Device]) -> set[str]:
         f"- {d.id}: {d.name}" + (f" (also: {', '.join(d.aliases)})" if d.aliases else "")
         for d in registry
     )
-    resp = ollama.chat(
-        model=config.GEN_MODEL,
-        messages=[
-            {"role": "system", "content": RESOLVE_PROMPT.format(devices=listing)},
-            {"role": "user", "content": question},
-        ],
-        format=_RESOLVE_SCHEMA,
-        options={"temperature": 0},
-    )
+    reply = llm.chat(RESOLVE_PROMPT.format(devices=listing), question, _RESOLVE_SCHEMA)
     try:
-        ids = json.loads(resp.message.content or "{}").get("devices", [])
+        ids = json.loads(reply or "{}").get("devices", [])
     except json.JSONDecodeError:
         return set()
     return {i.lower() for i in ids if isinstance(i, str)}

@@ -1,5 +1,6 @@
 """Central configuration: paths and model names."""
 
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,12 +15,17 @@ ALIASES_FILE = ROOT / "aliases.json"
 # status and answer.
 GOLDEN_FILE = ROOT / "eval" / "golden.jsonl"
 
+# Models can be swapped for a run by setting ALIENRAG_GEN_MODEL, ALIENRAG_EMBED_MODEL and
+# ALIENRAG_EMBED_TOKENIZER. A different embedder needs its own index: with the variables
+# set, build one with `index --data-dir` and measure it with `eval --data-dir`.
+# REFUSE_BELOW was measured with the default embedder.
+
 # Embedding: Ollama model + matching HF tokenizer (used to size chunks).
-EMBED_MODEL = "qwen3-embedding:0.6b"
-EMBED_TOKENIZER = "Qwen/Qwen3-Embedding-0.6B"
+EMBED_MODEL = os.environ.get("ALIENRAG_EMBED_MODEL") or "qwen3-embedding:0.6b"
+EMBED_TOKENIZER = os.environ.get("ALIENRAG_EMBED_TOKENIZER") or "Qwen/Qwen3-Embedding-0.6B"
 CHUNK_MAX_TOKENS = 512
 
-GEN_MODEL = "frob/qwen3.5-instruct:9b"
+GEN_MODEL = os.environ.get("ALIENRAG_GEN_MODEL") or "frob/qwen3.5-instruct:9b"
 GEN_NUM_CTX = 16384
 
 RETRIEVE_K = 6  # chunks retrieved per question (hybrid search, product-filtered)
