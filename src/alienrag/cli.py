@@ -58,6 +58,7 @@ def ask_main() -> None:
         help="force the device by model code, e.g. act1250 or r16 (repeatable); "
         "by default the device is worked out from the question",
     )
+    ap.add_argument("--data-dir", type=Path, default=config.DATA_DIR, help="index to use")
     args = ap.parse_args()
 
     from ollama import ResponseError
@@ -67,7 +68,7 @@ def ask_main() -> None:
     session = Session(devices=args.product or [])
     if args.question is not None:
         try:
-            _print_answer(answer(args.question, session))
+            _print_answer(answer(args.question, session, data_dir=args.data_dir))
         except UnknownDevice as e:
             raise SystemExit(f"ask: {e}")
         return
@@ -82,7 +83,7 @@ def ask_main() -> None:
         if question.lower() in {"", "exit", "quit"}:
             break
         try:
-            result = answer(question, session)
+            result = answer(question, session, data_dir=args.data_dir)
         except UnknownDevice as e:
             raise SystemExit(f"ask: {e}")
         except (ResponseError, ConnectionError) as e:  # Ollama hiccup: keep the session

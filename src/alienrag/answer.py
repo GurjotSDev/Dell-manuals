@@ -6,9 +6,8 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import Literal
 
-import ollama
-
-from alienrag import config, store
+from alienrag import config, llm, store
+from alienrag.indexing import check_index
 from alienrag.registry import Device, load_registry, without_device_names
 from alienrag.resolve import UnknownDevice, resolve
 from alienrag.session import Session, Turn, read
@@ -222,21 +221,11 @@ def _generate(
         else ""
     )
     asked = query if query == question else f"{query}\n(The user's words: {question})"
-    resp = ollama.chat(
-        model=config.GEN_MODEL,
-        messages=[
-            {
-                "role": "system",
-                "content": SYSTEM_PROMPT + (COMPARISON_RULE if len(devices) > 1 else ""),
-            },
-            {
-                "role": "user",
-                "content": f"Devices:\n{_device_list(devices)}\n\n{setup}Manual passages:\n\n{_context(hits, devices)}\n\nQuestion: {asked}",
-            },
-        ],
-        options={"num_ctx": config.GEN_NUM_CTX, "temperature": 0},
+    return llm.chat(
+        SYSTEM_PROMPT + (COMPARISON_RULE if len(devices) > 1 else ""),
+        f"Devices:\n{_device_list(devices)}\n\n{setup}Manual passages:\n\n"
+        f"{_context(hits, devices)}\n\nQuestion: {asked}",
     )
-    return resp.message.content or ""
 
 
 NOT_FOUND = "Not found in the manuals."
@@ -286,6 +275,7 @@ def _retrieve(
     passage elsewhere (the R16's graphics card length is on p.61, outside the specs).
     See eval/baseline.md.
     """
+    check_index(data_dir)
     if len(devices) == 1:
         ranked = store.search(data_dir, query, [devices[0].id], k=config.RETRIEVE_K)
         hits = store.complete_sections(
