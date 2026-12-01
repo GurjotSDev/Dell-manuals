@@ -8,7 +8,13 @@ from typing import Literal
 
 from alienrag import config, llm, store
 from alienrag.indexing import check_index
-from alienrag.registry import Device, load_registry, without_device_names
+from alienrag.registry import (
+    Device,
+    load_registry,
+    match_aliases,
+    names_only,
+    without_device_names,
+)
 from alienrag.resolve import UnknownDevice, resolve
 from alienrag.session import Session, Turn, read
 
@@ -66,6 +72,7 @@ Rules:
 - Refer to each device by its full name as given in the device list, never by its label alone.
 - For a specification question, list every option or configuration the passages document (for example every graphics card in a table, with its values), never a single guessed value.
 - A question about which part the user's own computer has (for example "What GPU do I have?" or "which processor is in my computer") is a specification question: the passages can't say what is installed, but listing the options they document for the device answers it. If the user's configuration names the part, say that is the one they have and give its documented values. Otherwise list every documented option (alternative models of that part, never its components or connectors), each cited, and add that the manual doesn't record which one is installed.
+- When the user asks which model a part is (for example "What is my motherboard") and the passages give no model name for that part (the manuals only call the motherboard the system board), say first that the manual names no model for it, then give the specifications that identify it (for the motherboard, its chipset), cited. Don't describe the part or list its components instead.
 - When the manual gives different procedures or values for different configurations (for example air vs. liquid cooling, 120 mm vs. 240 mm radiator, 500 W vs. 1000 W power supply):
   - If the user's configuration is given, answer for the user's configuration only.
   - Otherwise present each variant under its own label naming the configuration, each complete with its own steps and warnings.
@@ -277,48 +284,77 @@ def _noted(configuration: list[str], devices: list[Device]) -> str:
     return f"Noted for your {machine}: {facts}. I'll use this for the rest of the session."
 
 
+@dataclass
+class _Retrieval:
+    ranked: list[store.Hit]
+    hits: list[store.Hit]  # `ranked`, then the chunks completing their sections
+    similarity: float  # how well the query matched, for config.REFUSE_BELOW
+
+
+def _best_similarity(hits: list[store.Hit]) -> float:
+    return max((h.similarity for h in hits), default=0.0)
+
+
 def _retrieve(
     data_dir: Path, query: str, devices: list[Device], registry: list[Device]
-) -> tuple[list[store.Hit], list[store.Hit]]:
-    """The ranked hits for `query`, and those hits followed by the chunks completing
-    their sections.
+) -> _Retrieval:
+    """What retrieval finds for `query` in the manuals of `devices`.
+
+    Each device is searched twice, with and without device names, and the two rankings
+    are interleaved. A single-device query that is nothing but a device name is
+    searched once, as asked. The names pull up the manual's spec
+    chunks, which are headed with the device's name: usually right ("what is my
+    motherboard" otherwise finds only procedures), but they can crowd out an answering
+    passage elsewhere (the R16's graphics card length is on p.61, outside the specs).
+    A single-device query that doesn't name its device unambiguously, such as a
+    follow-up, gets the device's name added for the search with names. See
+    eval/baseline.md.
+
+    The similarity of a single-device query is its nameless form's: an added name matches
+    the spec chunks whatever the question, which would lift every query over the refusal
+    threshold. A comparison's is the best of its ranked hits.
 
     A comparison searches each device on its own (top-k, product-filtered) so one manual
     can't crowd out another, and interleaves the rankings: every device's best chunk
     comes before any device's second best. The context budget is shared between the
     devices.
-
-    Each device is searched twice, with and without the device names, and the two
-    rankings are interleaved. The names pull up each manual's spec chunks, which are
-    headed with the device's name: usually right, but they can crowd out an answering
-    passage elsewhere (the R16's graphics card length is on p.61, outside the specs).
-    See eval/baseline.md.
     """
     check_index(data_dir)
+    nameless = "" if names_only(query, registry) else without_device_names(query, registry)
+
+    def search(q: str, device: Device) -> list[store.Hit]:
+        return store.search(data_dir, q, [device.id], k=config.RETRIEVE_K)
+
     if len(devices) == 1:
-        ranked = store.search(data_dir, query, [devices[0].id], k=config.RETRIEVE_K)
+        device = devices[0]
+        without_name = search(nameless or query, device)
+        if not nameless:
+            rankings = [without_name]
+        elif device in match_aliases(query, registry).devices:
+            rankings = [search(query, device), without_name]
+        else:
+            rankings = [without_name, search(f"{nameless} {device.name}", device)]
+        ranked = _interleave(rankings)[: config.RETRIEVE_K]
         hits = store.complete_sections(
             data_dir,
             ranked,
             max_section=config.SECTION_MAX_CHUNKS,
             max_total=config.CONTEXT_MAX_CHUNKS,
         )
-        return ranked, hits
+        return _Retrieval(ranked, hits, _best_similarity(without_name))
     budget = max(config.RETRIEVE_K, config.CONTEXT_MAX_CHUNKS_COMPARISON // len(devices))
-    nameless = without_device_names(query, registry)
-    rankings: list[list[store.Hit]] = []
+    per_device: list[list[store.Hit]] = []
     added: list[store.Hit] = []
     for d in devices:
-        queries = [q for q in (query, nameless) if q]
-        both = [store.search(data_dir, q, [d.id], k=config.RETRIEVE_K) for q in queries]
+        both = [search(q, d) for q in (query, nameless) if q]
         ranked = _interleave(both)[: config.RETRIEVE_K]
         hits = store.complete_sections(
             data_dir, ranked, max_section=config.SECTION_MAX_CHUNKS, max_total=budget
         )
-        rankings.append(ranked)
+        per_device.append(ranked)
         added += hits[len(ranked) :]
-    ranked = _interleave(rankings)
-    return ranked, ranked + added
+    ranked = _interleave(per_device)
+    return _Retrieval(ranked, ranked + added, _best_similarity(ranked))
 
 
 def _interleave(rankings: list[list[store.Hit]]) -> list[store.Hit]:
@@ -364,11 +400,10 @@ def answer(question: str, session: Session, *, data_dir: Path = config.DATA_DIR)
             query=query,
         )
     else:
-        ranked, hits = _retrieve(data_dir, query, devices, registry)
+        found = _retrieve(data_dir, query, devices, registry)
+        hits = found.hits
         status: Status = "answered"
-        # The threshold judges what search ranked; chunks added to complete a section
-        # carry no similarity of their own.
-        if max((h.similarity for h in ranked), default=0.0) < config.REFUSE_BELOW:
+        if found.similarity < config.REFUSE_BELOW:
             text, status = NOT_FOUND_OR_UNCLEAR, "refused"  # refused without generating
         else:
             text = _generate(question, query, devices, hits, reading.configuration)

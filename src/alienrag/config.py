@@ -27,8 +27,8 @@ GEN_MODEL = os.environ.get("ALIENRAG_GEN_MODEL") or "frob/qwen3.5-instruct:9b"
 GEN_NUM_CTX = 16384
 
 RETRIEVE_K = 6  # chunks retrieved per question (hybrid search, product-filtered)
-# Refuse without generating when no retrieved chunk's cosine similarity to the query
-# reaches this: a safety floor below every answerable question measured. Off-topic and
+# Refuse without generating when no chunk found for the query (for a single-device
+# question, for its form without device names) has a cosine similarity reaching this: a safety floor below every answerable question measured. Off-topic and
 # answerable questions overlap above it, so the prompt-level refusal does the rest.
 # See eval/baseline.md.
 REFUSE_BELOW = 0.40

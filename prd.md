@@ -31,7 +31,7 @@ A fully local retrieval-augmented generation (RAG) system that answers questions
    - No device detected: follow-ups inherit the session's device set; otherwise ask "which device?" listing known devices.
 2. **Conversation memory.** Session keeps the active device set, the user's stated configuration (e.g. "5080, liquid-cooled"), and the last few turns. Follow-ups are rewritten into standalone queries before retrieval. Nothing persists across sessions in v1.
 3. **Retrieval.** Per-device retrieval (top-k each), filtered by `product` metadata, context grouped under device headers so one manual cannot crowd out another.
-4. **Refusal.** Two layers: (a) if the best retrieval score is below a threshold (tuned on the eval set), answer "not found in the manuals" without calling the LLM; (b) the prompt instructs the model to refuse when the retrieved context does not contain the answer. Never answer from general knowledge.
+4. **Refusal.** Two layers: (a) if the best retrieval score (for a single-device question, of the query without device names) is below a threshold (tuned on the eval set), answer "not found in the manuals" without calling the LLM; (b) the prompt instructs the model to refuse when the retrieved context does not contain the answer. Never answer from general knowledge.
 5. **Generation rules.**
    - Every claim cites manual + page.
    - Procedures are returned as numbered steps in manual order.

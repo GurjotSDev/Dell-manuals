@@ -1,8 +1,9 @@
 # Eval baseline
 
-> The 23 questions in `golden.jsonl` were drafted from the parsed manual chunks and
+> The first 23 questions written for `golden.jsonl` were drafted from the parsed manual chunks and
 > reviewed by the user against the manual PDFs on 2026-11-25 (no changes needed).
-> The numbers below were measured on exactly this set.
+> Two follow-up items (`sd-*-motherboard-follow-up`) were added for #24 and
+> reviewed by the user on 2026-12-01. Baselines before #24 were measured on the original 23 items.
 
 Run with `uv run eval` (add `--answers` to print each answer next to the expected one
 for spot-checking; `--data-dir` to point at another index).
@@ -13,7 +14,48 @@ To measure another model, set `ALIENRAG_GEN_MODEL`, or `ALIENRAG_EMBED_MODEL` an
 fitted to the Qwen embedder, so refusals and ranks measured with another one are only
 indicative until those are fitted too.
 
-## 2026-12-01: "which GPU do I have" lists the options (#27) — current baseline
+## 2026-12-01: "what is my motherboard" gives the chipset (#24) — current baseline
+
+Same models, index and settings as below, plus:
+
+- Single-device questions are searched twice, with and without the device name, and the
+  rankings interleaved, as #9 does for comparisons. A query that doesn't name its device
+  unambiguously, such as a follow-up, gets the device's name added for the search with
+  names. Rank of the Chipset chunk (p.19 / p.20) for the follow-up "What is my motherboard":
+
+  | Device | As asked | With name | Interleaved |
+  | --- | --- | --- | --- |
+  | act1250 | not in top 6 | 1 | 2 |
+  | r16 | not in top 6 | 1 | 2 |
+
+- The refusal threshold judges a single-device question on its nameless search only. A
+  name lifts every question ("CR2032" 0.407 → 0.723, "how do i install ubuntu"
+  0.470 → 0.686, best similarity on the ACT1250), so it would disable the threshold.
+  Nameless, the lowest answerable single-device eval item is 0.508 and "CR2032" is unchanged, so 0.40
+  stays. `nim-act1250-price` (0.726 as asked) is 0.392 nameless and is now refused
+  without generating. Comparisons are searched and judged as before.
+- A prompt rule: when the passages give no model name for a part, say so and give the
+  specifications that identify it instead of describing the part.
+
+| Metric | Result |
+| --- | --- |
+| Device-resolution accuracy | 25/25 (100%) |
+| Retrieval page-hit@5 | 18/18 (100%) |
+| Correct-refusal rate | 4/4 (100%), false refusals: 0 |
+
+The context still holds 6 ranked chunks, so each search now contributes about 3: ranks
+4-6 of the query as asked usually drop out. Every expected page stayed in the top 5.
+Page-hit for the follow-ups is a weak check, since other spec tables share those pages;
+`tests/test_session.py` checks the Chipset chunk itself.
+
+Golden items can now list `earlier` questions, asked first in the same session.
+
+"what is my system board" still doesn't get the Chipset chunk into the top 6 on either
+device: the manual's own word matches the system-board procedures, and with the name it
+ranks the chipset 4th at best. "what graphics card does my computer have" now retrieves
+the R16's Video table at rank 2, but still not the ACT1250's (the gap noted in #27).
+
+## 2026-12-01: "which GPU do I have" lists the options (#27)
 
 Same models, index and settings as below, plus a prompt rule: a question about which part
 the user's computer has is answered with the options the manual documents and a note that

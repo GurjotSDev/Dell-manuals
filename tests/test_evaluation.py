@@ -183,6 +183,16 @@ def test_golden_set_expectations_fit_their_category():
             assert len(i.devices) >= 2, i.id
 
 
+def test_golden_set_has_a_device_less_follow_up_on_every_device():
+    # "What is my motherboard" names no device: it inherits the earlier question's (#24).
+    follow_ups = [
+        i
+        for i in load_golden(GOLDEN)
+        if i.earlier and not any(d in i.question.lower() for d in DEVICES)
+    ]
+    assert {d for i in follow_ups for d in i.devices} == set(DEVICES)
+
+
 @pytest.mark.parametrize(
     ("category", "status", "typo"),
     [("trivia", "needs-device", "trivia"), ("no-device", "need-device", "need-device")],
