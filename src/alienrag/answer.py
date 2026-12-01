@@ -24,7 +24,12 @@ __all__ = [
 
 
 class EmptyGeneration(RuntimeError):
-    """The generator replied with no answer text."""
+    """The generator replied with no answer text, for `devices` and the retrieved `chunks`."""
+
+    def __init__(self, devices: list[Device], chunks: list[store.Hit]):
+        super().__init__(f"{config.GEN_MODEL} gave an empty answer")
+        self.devices = devices
+        self.chunks = chunks
 
 
 # needs-config-clarification: the answer differs by configuration and the variants are
@@ -373,8 +378,8 @@ def answer(question: str, session: Session, *, data_dir: Path = config.DATA_DIR)
                 text, status = m.group(1).strip(), "needs-config-clarification"
             else:
                 text = _with_safety_notes(text, hits, _citations(text, hits))
-            if not _words(_CITE.sub("", text)):
-                raise EmptyGeneration(f"{config.GEN_MODEL} gave an empty answer")
+            if not re.search(r"[^\W_]", _CITE.sub("", text)):  # nothing but markup and citations
+                raise EmptyGeneration(devices, hits)
         result = Answer(
             devices=devices,
             status=status,

@@ -1,4 +1,5 @@
-"""Which models the pipeline runs on and how they are loaded, seen through `answer`.
+"""Which models the pipeline runs on, how they are loaded and what happens when the
+generator returns nothing, seen through `answer`.
 
 Runs against the real manuals and real Ollama models, sharing data/test-index with the
 other test files; indexing is a no-op when nothing changed.

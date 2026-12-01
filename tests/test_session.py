@@ -159,6 +159,13 @@ def _assert_lists_the_gpus(a: Answer, device: str) -> None:
     assert GPU_PAGES[device] & {c.page for c in a.citations}, a.text
 
 
+def test_which_gpu_do_i_have_is_answered_from_a_stated_configuration(indexed):
+    session = Session(devices=["r16"], configuration=["RTX 4080 GPU"])
+    a = answer("What GPU do I have?", session, data_dir=TEST_DATA)
+    assert a.status == "answered"
+    assert "4080" in a.text and "4090" not in a.text, a.text
+
+
 WHICH_GPU = ["What GPU do I have?", "what graphics card does my computer have"]
 
 

@@ -19,7 +19,8 @@ Same models, index and settings as below, plus a prompt rule: a question about w
 the user's computer has is answered with the options the manual documents and a note that
 it doesn't record which one is installed. The generator stays `frob/qwen3.5-instruct:9b`
 (the rule was enough, so `gemma4:12b` was not evaluated). An empty generation now raises
-instead of being returned as an answer; the eval counts it as a miss.
+instead of being returned as an answer; the eval counts it as a
+status failure.
 
 | Metric | Result |
 | --- | --- |
@@ -29,7 +30,8 @@ instead of being returned as an answer; the eval counts it as a miss.
 
 "What GPU do I have?" and "what graphics card does my computer have", each as a follow-up
 and as a reply to "Which device?", on both devices: 5 of the 8 flows were refused before
-the rule (3 on the R16, 2 on the ACT1250) and none after. On the ACT1250 the "graphics card" wording
+the rule (3 on the R16, 2 on the ACT1250) and none after
+(each flow run once before, and once on the final wording). On the ACT1250 the "graphics card" wording
 still doesn't retrieve the Video spec table (p.23-24); its list is cited from the
 graphics-card bracket table (p.61), which names the same cards. That retrieval gap is #24.
 
