@@ -9,7 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from alienrag.answer import Answer
+from alienrag.answer import Answer, EmptyGeneration
+from alienrag.store import Hit
 
 CATEGORIES = (
     "single-device",
@@ -21,6 +22,7 @@ CATEGORIES = (
 # Answer statuses from the spec; the eval set may expect any of them.
 STATUSES = ("answered", "refused", "needs-device", "needs-config-clarification")
 REFUSED = "refused"
+EMPTY = "empty generation"  # what an item got when `answer` raised EmptyGeneration
 HIT_AT = 5  # page-hit@5: only the top 5 retrieved chunks count
 
 
@@ -63,7 +65,6 @@ class Rate:
 @dataclass
 class Failure:
     item: EvalItem
-    got: Answer
     reasons: list[str]
 
 
@@ -76,10 +77,10 @@ class Report:
     failures: list[Failure] = field(default_factory=list)
 
 
-def _top_pages(got: Answer) -> dict[str, set[int]]:
+def _top_pages(chunks: list[Hit]) -> dict[str, set[int]]:
     """Pages of the top-5 chunks, per device."""
     out: dict[str, set[int]] = {}
-    for c in got.chunks[:HIT_AT]:
+    for c in chunks[:HIT_AT]:
         out.setdefault(c.product, set()).update(c.pages)
     return out
 
@@ -105,13 +106,21 @@ def _fmt_pages(by_device: dict[str, list[list[int]]]) -> str:
 
 
 def evaluate(items: list[EvalItem], ask: Callable[[EvalItem], Answer]) -> Report:
-    """Ask every item's question and score the answers."""
+    """Ask every item's question and score the answers.
+
+    An item whose generation is empty fails on its status; what was resolved and
+    retrieved for it still counts.
+    """
     report = Report()
     for it in items:
-        got = ask(it)
+        try:
+            got = ask(it)
+            devices, chunks, status = got.devices, got.chunks, got.status
+        except EmptyGeneration as e:
+            devices, chunks, status = e.devices, e.chunks, EMPTY
         reasons: list[str] = []
 
-        got_ids = [d.id for d in got.devices]
+        got_ids = [d.id for d in devices]
         report.devices.total += 1
         if set(got_ids) == set(it.devices):
             report.devices.correct += 1
@@ -120,7 +129,7 @@ def evaluate(items: list[EvalItem], ask: Callable[[EvalItem], Answer]) -> Report
 
         if it.pages:
             report.pages.total += 1
-            top = _top_pages(got)
+            top = _top_pages(chunks)
             if _page_hit(it.pages, top):
                 report.pages.correct += 1
             else:
@@ -131,14 +140,14 @@ def evaluate(items: list[EvalItem], ask: Callable[[EvalItem], Answer]) -> Report
 
         if it.status == REFUSED:
             report.refusals.total += 1
-            report.refusals.correct += got.status == REFUSED
-        elif got.status == REFUSED:
+            report.refusals.correct += status == REFUSED
+        elif status == REFUSED:
             report.false_refusals += 1
-        if got.status != it.status:
-            reasons.append(f"status: expected {it.status}, got {got.status}")
+        if status != it.status:
+            reasons.append(f"status: expected {it.status}, got {status}")
 
         if reasons:
-            report.failures.append(Failure(it, got, reasons))
+            report.failures.append(Failure(it, reasons))
     return report
 
 

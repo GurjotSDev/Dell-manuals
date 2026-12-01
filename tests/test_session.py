@@ -4,11 +4,12 @@ Runs against the real manuals and real Ollama models, sharing data/test-index wi
 other test files; indexing is a no-op when nothing changed.
 """
 
+import re
 from pathlib import Path
 
 import pytest
 
-from alienrag.answer import Session, answer
+from alienrag.answer import Answer, Session, answer
 from alienrag.indexing import index
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -128,3 +129,57 @@ def test_naming_the_device_with_a_configuration_still_answers_the_waiting_questi
     assert [d.id for d in a.devices] == ["r16"]
     assert any("liquid" in c.lower() for c in session.configuration), session.configuration
     assert not any("R16" in c for c in session.configuration), session.configuration
+
+
+# "Which part do I have" questions: the manual lists what the device ships with, not what
+# is installed, so the answer is the documented options rather than a refusal (#27).
+
+# R16 p.24-25 and ACT1250 p.23-24, the "Video" tables. The ACT1250 lists the same cards
+# again by graphics-card bracket (p.27 and p.61).
+DOCUMENTED_GPUS = {
+    "r16": {
+        "RTX 3050", "RTX 4060", "RTX 4060 TI", "RTX 4070", "RTX 4070 TI", "RTX 4070 SUPER",
+        "RTX 4070 TI SUPER", "RTX 4080", "RTX 4080 SUPER", "RTX 4090", "RTX 4090D",
+    },
+    "act1250": {
+        "RTX 4060", "RTX 4060 TI", "RTX 4070 SUPER", "RTX 4070 TI SUPER", "RTX 4080 SUPER",
+        "RTX 4090", "RTX 5060", "RTX 5060 TI", "RTX 5070", "RTX 5070 TI", "RTX 5080",
+    },
+}  # fmt: skip
+GPU_PAGES = {"r16": {24, 25}, "act1250": {23, 24, 27, 61}}
+NAMES = {"r16": "Alienware Aurora R16", "act1250": "Alienware Aurora ACT1250"}
+
+
+def _assert_lists_the_gpus(a: Answer, device: str) -> None:
+    assert a.status == "answered", a.text
+    assert [d.id for d in a.devices] == [device]
+    found = re.findall(r"RTX\s*\d{4}D?\b(?:\s*Ti\b)?(?:\s*SUPER\b)?", a.text, re.IGNORECASE)
+    listed = {" ".join(f.upper().split()) for f in found}
+    assert DOCUMENTED_GPUS[device] <= listed, a.text
+    assert GPU_PAGES[device] & {c.page for c in a.citations}, a.text
+
+
+def test_which_gpu_do_i_have_is_answered_from_a_stated_configuration(indexed):
+    session = Session(devices=["r16"], configuration=["RTX 4080 GPU"])
+    a = answer("What GPU do I have?", session, data_dir=TEST_DATA)
+    assert a.status == "answered"
+    assert "4080" in a.text and "4090" not in a.text, a.text
+
+
+WHICH_GPU = ["What GPU do I have?", "what graphics card does my computer have"]
+
+
+@pytest.mark.parametrize("device", ["r16", "act1250"])
+@pytest.mark.parametrize("question", WHICH_GPU)
+def test_which_gpu_do_i_have_as_a_follow_up_lists_the_documented_options(chat, question, device):
+    chat(f"How do I remove the memory module from the {NAMES[device]}?")
+    _assert_lists_the_gpus(chat(question), device)
+
+
+@pytest.mark.parametrize("device", ["r16", "act1250"])
+@pytest.mark.parametrize("question", WHICH_GPU)
+def test_which_gpu_do_i_have_is_answered_with_the_options_once_the_device_is_named(
+    chat, question, device
+):
+    assert chat(question).status == "needs-device"
+    _assert_lists_the_gpus(chat(NAMES[device]), device)

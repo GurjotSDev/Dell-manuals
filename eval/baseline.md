@@ -13,7 +13,29 @@ To measure another model, set `ALIENRAG_GEN_MODEL`, or `ALIENRAG_EMBED_MODEL` an
 fitted to the Qwen embedder, so refusals and ranks measured with another one are only
 indicative until those are fitted too.
 
-## 2026-12-01: one context size for every generator call (#1) — current baseline
+## 2026-12-01: "which GPU do I have" lists the options (#27) — current baseline
+
+Same models, index and settings as below, plus a prompt rule: a question about which part
+the user's computer has is answered with the options the manual documents and a note that
+it doesn't record which one is installed. The generator stays `frob/qwen3.5-instruct:9b`
+(the rule was enough, so `gemma4:12b` was not evaluated). An empty generation now raises
+instead of being returned as an answer; the eval counts it as a
+status failure.
+
+| Metric | Result |
+| --- | --- |
+| Device-resolution accuracy | 23/23 (100%) |
+| Retrieval page-hit@5 | 16/16 (100%) |
+| Correct-refusal rate | 4/4 (100%), false refusals: 0 |
+
+"What GPU do I have?" and "what graphics card does my computer have", each as a follow-up
+and as a reply to "Which device?", on both devices: 5 of the 8 flows were refused before
+the rule (3 on the R16, 2 on the ACT1250) and none after
+(each flow run once before, and once on the final wording). On the ACT1250 the "graphics card" wording
+still doesn't retrieve the Video spec table (p.23-24); its list is cited from the
+graphics-card bracket table (p.61), which names the same cards. That retrieval gap is #24.
+
+## 2026-12-01: one context size for every generator call (#1)
 
 Same models, index and settings as #9 below. The resolver and the session reader now ask
 for the same context (`GEN_NUM_CTX`) as answer generation. Before, they used Ollama's

@@ -1,4 +1,5 @@
-"""Which models the pipeline runs on and how they are loaded, seen through `answer`.
+"""Which models the pipeline runs on, how they are loaded and what happens when the
+generator returns nothing, seen through `answer`.
 
 Runs against the real manuals and real Ollama models, sharing data/test-index with the
 other test files; indexing is a no-op when nothing changed.
@@ -14,7 +15,7 @@ from pathlib import Path
 import ollama
 import pytest
 
-from alienrag.answer import Session, answer
+from alienrag.answer import SYSTEM_PROMPT, EmptyGeneration, Session, answer
 from alienrag.indexing import index
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,3 +92,33 @@ def test_asking_an_index_whose_embedding_was_interrupted_says_to_re_index(indexe
     (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(RuntimeError, match="run `index`"):
         answer("What memory type does it use?", Session(devices=["r16"]), data_dir=tmp_path)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "",  # e.g. a thinking model that spent its whole reply thinking
+        " \n\n",
+        "CLARIFY: [R16 p.24]",  # a configuration question with nothing left to ask
+    ],
+)
+def test_an_empty_generation_is_a_failure_that_can_be_retried(indexed, monkeypatch, reply):
+    real_chat = ollama.chat
+
+    def empty_generation(*args, **kwargs):
+        resp = real_chat(*args, **kwargs)
+        if kwargs["messages"][0]["content"] == SYSTEM_PROMPT:
+            resp.message.content = reply
+        return resp
+
+    session = Session()
+    assert answer("What memory type does it use?", session, data_dir=TEST_DATA).status == "needs-device"
+    with monkeypatch.context() as m:
+        m.setattr(ollama, "chat", empty_generation)
+        with pytest.raises(EmptyGeneration, match="empty"):
+            answer("Alienware Aurora R16", session, data_dir=TEST_DATA)
+    # Repeating the reply to "Which device?" still means the question that was waiting.
+    a = answer("Alienware Aurora R16", session, data_dir=TEST_DATA)
+    assert a.status == "answered"
+    assert "DDR5" in a.text, a.text
+    assert [t.question for t in session.turns] == ["What memory type does it use?", "Alienware Aurora R16"]
