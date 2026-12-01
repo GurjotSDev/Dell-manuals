@@ -2,8 +2,8 @@
 
 > The first 23 questions written for `golden.jsonl` were drafted from the parsed manual chunks and
 > reviewed by the user against the manual PDFs on 2026-11-25 (no changes needed).
-> Two follow-up items (`sd-*-motherboard-follow-up`) were added for #24 on 2026-12-01 and
-> are not reviewed yet. Baselines before #24 were measured on the original 23 items.
+> Two follow-up items (`sd-*-motherboard-follow-up`) were added for #24 and
+> reviewed by the user on 2026-12-01. Baselines before #24 were measured on the original 23 items.
 
 Run with `uv run eval` (add `--answers` to print each answer next to the expected one
 for spot-checking; `--data-dir` to point at another index).
