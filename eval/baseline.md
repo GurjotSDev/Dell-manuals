@@ -7,6 +7,12 @@
 Run with `uv run eval` (add `--answers` to print each answer next to the expected one
 for spot-checking; `--data-dir` to point at another index).
 
+To measure another model, set `ALIENRAG_GEN_MODEL`, or `ALIENRAG_EMBED_MODEL` and
+`ALIENRAG_EMBED_TOKENIZER` with an index of its own (`index --data-dir`, then
+`eval --data-dir`). `config.REFUSE_BELOW` and the query instruction in `store.py` are
+fitted to the Qwen embedder, so refusals and ranks measured with another one are only
+indicative until those are fitted too.
+
 ## 2026-12-01: one context size for every generator call (#1) — current baseline
 
 Same models, index and settings as #9 below. The resolver and the session reader now ask
@@ -19,10 +25,6 @@ two-turn chat the reloads after the first call took 7.6 + 2.9 + 7.6 s; none is l
 | Device-resolution accuracy | 23/23 (100%) |
 | Retrieval page-hit@5 | 16/16 (100%) |
 | Correct-refusal rate | 4/4 (100%), false refusals: 0 |
-
-To measure another model, set `ALIENRAG_GEN_MODEL`, or `ALIENRAG_EMBED_MODEL` and
-`ALIENRAG_EMBED_TOKENIZER` with an index of its own (`index --data-dir`, then
-`eval --data-dir`). `answer` refuses to query an index built with another embedder.
 
 ## 2026-11-26: #10 image-caption experiment — dropped (captions stay off)
 

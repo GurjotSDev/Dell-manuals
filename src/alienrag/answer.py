@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from alienrag import config, llm, store
-from alienrag.indexing import check_embedder
+from alienrag.indexing import check_index
 from alienrag.registry import Device, load_registry, without_device_names
 from alienrag.resolve import UnknownDevice, resolve
 from alienrag.session import Session, Turn, read
@@ -275,6 +275,7 @@ def _retrieve(
     passage elsewhere (the R16's graphics card length is on p.61, outside the specs).
     See eval/baseline.md.
     """
+    check_index(data_dir)
     if len(devices) == 1:
         ranked = store.search(data_dir, query, [devices[0].id], k=config.RETRIEVE_K)
         hits = store.complete_sections(
@@ -318,7 +319,6 @@ def answer(question: str, session: Session, *, data_dir: Path = config.DATA_DIR)
     registry = load_registry(data_dir)
     if not registry:
         raise RuntimeError(f"no device registry in {data_dir}; run `index` first")
-    check_embedder(data_dir)
     reading = read(question, session, registry)
     session.configuration = reading.configuration
     query = reading.query

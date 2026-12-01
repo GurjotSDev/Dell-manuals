@@ -4,7 +4,9 @@ Runs against the real manuals and real Ollama models, sharing data/test-index wi
 other test files; indexing is a no-op when nothing changed.
 """
 
+import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -33,21 +35,21 @@ def indexed():
 def test_a_conversation_loads_the_generator_once(indexed, monkeypatch):
     # Ollama reloads a model (~4 s) whenever a call's context size differs from the
     # loaded one, so every call of a conversation has to ask for the same size.
+    # (Asserted on the sizes: load times also depend on what else is using the GPU.)
     real_chat = ollama.chat
-    loads: list[float] = []
+    sizes: list[int | None] = []
 
-    def timing_chat(*args, **kwargs):
-        resp = real_chat(*args, **kwargs)
-        loads.append((resp.load_duration or 0) / 1e9)
-        return resp
+    def recording_chat(*args, **kwargs):
+        sizes.append((kwargs.get("options") or {}).get("num_ctx"))
+        return real_chat(*args, **kwargs)
 
-    monkeypatch.setattr(ollama, "chat", timing_chat)
+    monkeypatch.setattr(ollama, "chat", recording_chat)
     session = Session()
     # Names the device in a form no alias matches, so the resolver asks the model too.
     answer("What memory type does the Aurora R sixteen use?", session, data_dir=TEST_DATA)
     answer("and how many slots are there?", session, data_dir=TEST_DATA)
-    assert len(loads) >= 4, "expected the resolver, the reader and two generations"
-    assert max(loads[1:]) < 2, loads
+    assert len(sizes) > 2, "expected more calls than the two generations"
+    assert len(set(sizes)) == 1, sizes
 
 
 def _answer_with_env(**env: str) -> subprocess.CompletedProcess[str]:
@@ -59,7 +61,7 @@ def _answer_with_env(**env: str) -> subprocess.CompletedProcess[str]:
     )
     return subprocess.run(
         [sys.executable, "-c", code, str(TEST_DATA)],
-        env={**os.environ, **env},
+        env={k: v for k, v in os.environ.items() if not k.startswith("ALIENRAG_")} | env,
         capture_output=True,
         text=True,
     )
@@ -78,3 +80,14 @@ def test_asking_with_another_embedder_than_the_index_was_built_with_says_to_re_i
     assert "other-embedder" in message, message
     assert "qwen3-embedding:0.6b" in message, message  # what the index has
     assert "run `index`" in message, message
+
+
+def test_asking_an_index_whose_embedding_was_interrupted_says_to_re_index(indexed, tmp_path):
+    # `index` records a manual's embedder only once its chunks are embedded.
+    shutil.copy(TEST_DATA / "devices.json", tmp_path)
+    shutil.copytree(TEST_DATA / "lancedb", tmp_path / "lancedb")
+    manifest = json.loads((TEST_DATA / "manifest.json").read_text(encoding="utf-8"))
+    del manifest["alienware-aurora-r16-owners-manual-en-us.pdf"]["embedder"]
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="run `index`"):
+        answer("What memory type does it use?", Session(devices=["r16"]), data_dir=tmp_path)

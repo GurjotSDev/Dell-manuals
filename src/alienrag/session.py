@@ -99,7 +99,7 @@ def read(question: str, session: Session, registry: list[Device]) -> Reading:
         _READ_SCHEMA,
     )
     try:
-        raw = json.loads(reply or "{}")
+        raw = json.loads(reply)
     except json.JSONDecodeError:
         raw = {}
     if not isinstance(raw, dict):

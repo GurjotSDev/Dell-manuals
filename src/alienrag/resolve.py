@@ -39,7 +39,7 @@ def _ask_llm(question: str, registry: list[Device]) -> set[str]:
     )
     reply = llm.chat(RESOLVE_PROMPT.format(devices=listing), question, _RESOLVE_SCHEMA)
     try:
-        ids = json.loads(reply or "{}").get("devices", [])
+        ids = json.loads(reply).get("devices", [])
     except json.JSONDecodeError:
         return set()
     return {i.lower() for i in ids if isinstance(i, str)}

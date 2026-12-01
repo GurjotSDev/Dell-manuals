@@ -50,17 +50,20 @@ def _embedder_signature() -> str:
     return f"v{STORE_VERSION}|{config.EMBED_MODEL}"
 
 
-def check_embedder(data_dir: Path) -> None:
-    """RuntimeError when the index in `data_dir` was embedded by another model than
-    `config.EMBED_MODEL` (its vectors can't be compared with that model's queries) or has
-    an older row layout."""
-    want = _embedder_signature()
-    for entry in _read_manifest(data_dir / "manifest.json").values():
-        if (got := entry.get("embedder", want)) != want:
-            raise RuntimeError(
-                f"the index in {data_dir} was embedded as {got}, not {want}; run `index` to "
-                "re-embed it, or use an index built with this embedder"
-            )
+def check_index(data_dir: Path) -> None:
+    """RuntimeError unless the whole index in `data_dir` can be searched with
+    `config.EMBED_MODEL`: its vectors can't be compared with another model's queries, and
+    a manual whose embedding was interrupted is missing or stale."""
+    for name, entry in _read_manifest(data_dir / "manifest.json").items():
+        got = entry.get("embedder")
+        if got == _embedder_signature():
+            continue
+        what = f"was embedded as {got}" if got else "wasn't fully embedded"
+        raise RuntimeError(
+            f"{name} in {data_dir} {what}, but this run searches with "
+            f"{_embedder_signature()}; run `index` on that folder to rebuild it, or set "
+            "ALIENRAG_EMBED_MODEL to the model it was built with"
+        )
 
 
 def _read_manifest(path: Path) -> dict[str, dict[str, str]]:
@@ -120,10 +123,12 @@ def index(
     signature = _chunker_signature(captions)
     embed_sig = _embedder_signature()
     pdfs = sorted(manuals_dir.glob("*.pdf"))
-    if any(e.get("embedder", embed_sig) != embed_sig for e in manifest.values()):
+    if any(e.get("embedder") != embed_sig for e in manifest.values()):
         # Different embedder or row layout: vectors aren't comparable (or even the same
-        # size), so start the store from scratch and re-embed every manual.
-        log("[embed] embedder changed; rebuilding the store")
+        # size), so start the store from scratch and re-embed every manual. Also when a
+        # run was interrupted before embedding: which model its old rows came from is
+        # unknown.
+        log("[embed] embedder changed or last run interrupted; rebuilding the store")
         store.drop(data_dir)
     converter = chunker = None
 

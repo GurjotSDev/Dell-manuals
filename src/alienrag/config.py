@@ -16,9 +16,7 @@ ALIASES_FILE = ROOT / "aliases.json"
 GOLDEN_FILE = ROOT / "eval" / "golden.jsonl"
 
 # Models can be swapped for a run by setting ALIENRAG_GEN_MODEL, ALIENRAG_EMBED_MODEL and
-# ALIENRAG_EMBED_TOKENIZER. A different embedder needs its own index: with the variables
-# set, build one with `index --data-dir` and measure it with `eval --data-dir`.
-# REFUSE_BELOW was measured with the default embedder.
+# ALIENRAG_EMBED_TOKENIZER (set the last two together; see eval/baseline.md).
 
 # Embedding: Ollama model + matching HF tokenizer (used to size chunks).
 EMBED_MODEL = os.environ.get("ALIENRAG_EMBED_MODEL") or "qwen3-embedding:0.6b"
