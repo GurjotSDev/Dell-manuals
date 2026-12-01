@@ -25,7 +25,7 @@ def ranks(
     by_id = {d.id: d for d in registry}
     out: dict[tuple[str, str, tuple[int, ...]], int | None] = {}
     for it in items:
-        ranked, _ = _retrieve(data_dir, queries[it.id], [by_id[i] for i in it.devices], registry)
+        ranked = _retrieve(data_dir, queries[it.id], [by_id[i] for i in it.devices], registry).ranked
         for device, groups in it.pages.items():
             for g in groups:
                 out[(it.id, device, tuple(g))] = next(

@@ -183,3 +183,26 @@ def test_which_gpu_do_i_have_is_answered_with_the_options_once_the_device_is_nam
 ):
     assert chat(question).status == "needs-device"
     _assert_lists_the_gpus(chat(NAMES[device]), device)
+
+
+# "What is my motherboard": neither manual names a board model; the nearest identifying
+# fact is the Chipset table of the specifications (#24).
+
+# ACT1250 p.19 and R16 p.20, the "Chipset" tables: (page, chipset).
+CHIPSETS = {"act1250": (19, "Z890"), "r16": (20, "Z690")}
+_NO_MODEL = re.compile(
+    r"\b(names no|no model|(doesn't|does not) (name|give|specify|identify)|not (named|given|specified))\b",
+    re.IGNORECASE,
+)
+
+
+@pytest.mark.parametrize("device", ["act1250", "r16"])
+def test_what_is_my_motherboard_as_a_follow_up_gives_the_chipset(chat, device):
+    chat(f"How do I remove the memory module from the {NAMES[device]}?")
+    a = chat("What is my motherboard")
+    assert a.status == "answered", a.text
+    page, chipset = CHIPSETS[device]
+    assert any(c.headings[-1] == "Chipset" for c in a.chunks[:5]), [c.headings for c in a.chunks]
+    assert chipset in a.text, a.text
+    assert page in {c.page for c in a.citations}, a.text
+    assert _NO_MODEL.search(a.text), a.text

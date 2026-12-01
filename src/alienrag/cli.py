@@ -113,7 +113,10 @@ def eval_main() -> None:
 
     def ask(item: EvalItem) -> Answer:
         print(f"[{items.index(item) + 1}/{len(items)}] {item.id}", file=sys.stderr, flush=True)
-        a = answer(item.question, Session(), data_dir=args.data_dir)  # fresh session each
+        session = Session()  # fresh for each item
+        for q in item.earlier:
+            answer(q, session, data_dir=args.data_dir)
+        a = answer(item.question, session, data_dir=args.data_dir)
         if args.answers:
             print(f"\n=== {item.id}: {item.question}\nstatus: {a.status}")
             print(f"expected: {item.answer}\n--- got:\n{a.text.strip()}\n")

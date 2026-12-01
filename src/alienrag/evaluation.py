@@ -39,6 +39,8 @@ class EvalItem:
     status: str  # expected Answer.status
     answer: str  # expected answer, for the user's spot-check only
     reviewed: bool = False  # the user has verified this item against the manual
+    # Questions asked first in the same session, making `question` a follow-up.
+    earlier: list[str] = field(default_factory=list)
 
 
 def load_golden(path: Path) -> list[EvalItem]:
